@@ -1,8 +1,13 @@
+from pathlib import Path
+
+from django.core.files import File
 from django.core.management.base import BaseCommand
 from django.utils.text import slugify
 
 from authentication.models import Merchant, Profile, Role, User
 from marketplace.models import Category, Product
+
+SEED_IMAGES = Path(__file__).resolve().parents[2] / 'seed_images'
 
 CATEGORIES = ['Sayuran', 'Buah', 'Bibit', 'Kompos', 'Media Tanam']
 
@@ -174,7 +179,7 @@ class Command(BaseCommand):
             base_lat, base_lng = COORDINATES[location]
             latitude = round(base_lat + ((index % 5) - 2) * 0.012, 6)
             longitude = round(base_lng + ((index % 3) - 1) * 0.015, 6)
-            Product.objects.update_or_create(
+            product, _ = Product.objects.update_or_create(
                 name=name,
                 defaults={
                     'seller': sellers[location],
@@ -192,4 +197,8 @@ class Command(BaseCommand):
                     'image_url': MOCKUP_IMAGES.get(name, ('', ''))[0],
                 },
             )
+            photo = SEED_IMAGES / f'{slugify(name)}.jpg'
+            if not product.image and photo.exists():
+                with photo.open('rb') as file:
+                    product.image.save(photo.name, File(file), save=True)
         self.stdout.write(self.style.SUCCESS(f'{len(PRODUCTS)} produk contoh siap.'))

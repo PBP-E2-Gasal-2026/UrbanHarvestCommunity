@@ -31,7 +31,7 @@ SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-ndnrcks4w2uvig-pdg*mito98b
 PRODUCTION = os.getenv('PRODUCTION', 'False').lower() == 'true'
 DEBUG = not PRODUCTION
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "adrian-nathanael-midterm-project.pws.cs.ui.ac.id"]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "10.0.2.2", "adrian-nathanael-midterm-project.pws.cs.ui.ac.id"]
 CSRF_TRUSTED_ORIGINS = ["https://adrian-nathanael-midterm-project.pws.cs.ui.ac.id"]
 
 # Tile OpenStreetMap menolak (403) permintaan tanpa header Referer. Bawaan Django
@@ -51,6 +51,8 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'rest_framework',
+    'rest_framework.authtoken',
     'main',
     'authentication',
     'community_forum',
@@ -175,6 +177,16 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 AUTH_USER_MODEL = 'authentication.User'
 LOGIN_URL = 'authentication:login'
+
+# API JSON memakai token (klien mobile); sesi tetap diterima agar JS di halaman web jalan.
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.TokenAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+    ],
+    'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
+    'EXCEPTION_HANDLER': 'authentication.api.exception_handler',
+}
 
 # LLM credentials remain server-side. Kalau kosong, aplikasi tetap berjalan;
 # hanya AI Search yang menampilkan pesan "belum dikonfigurasi" (lihat OpenRouterClient).

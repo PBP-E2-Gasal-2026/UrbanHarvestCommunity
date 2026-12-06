@@ -5,6 +5,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
+from rest_framework.authtoken.models import Token
 
 from authentication.models import Session
 from llm_searching import views
@@ -106,6 +107,30 @@ class ViewsTests(TestCase):
                     ).status_code,
                     400,
                 )
+
+    def test_token_authenticates_create_and_status(self):
+        mobile = Client()
+        auth = {"HTTP_AUTHORIZATION": f"Token {Token.objects.create(user=self.user).key}"}
+        response = mobile.post(
+            self.url, json.dumps({"prompt": "tomat"}), content_type="application/json", **auth
+        )
+        self.assertEqual(response.status_code, 202)
+        status_url = response.json()["status_url"]
+        self.assertEqual(mobile.get(status_url, **auth).json()["status"], "pending")
+        denied = mobile.get(status_url)
+        self.assertEqual(denied.status_code, 401)
+        self.assertEqual(denied.json()["error_code"], "login_required")
+
+    def test_non_json_and_oversized_bodies_are_invalid_search(self):
+        for body, content_type in (
+            ('{"prompt":"tomat"}', "text/plain"),
+            (json.dumps({"prompt": "x" * 12001}), "application/json"),
+        ):
+            with self.subTest(content_type=content_type, size=len(body)):
+                response = self.client.post(self.url, body, content_type=content_type)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error_code"], "invalid_search")
+        self.assertEqual(SearchJob.objects.count(), 0)
 
     def test_character_limit_is_enforced_before_creating_a_job(self):
         response = self.post("x" * 5001)

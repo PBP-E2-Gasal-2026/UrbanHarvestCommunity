@@ -564,3 +564,74 @@ class MerchantTests(TestCase):
 
         self.assertEqual(before.status_code, 403)
         self.assertTrue(Merchant.objects.filter(owner=self.farmer).exists())
+
+class TokenApiTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='sari', email='sari@example.com', password='secret-123'
+        )
+        self.user.roles.add(Role.objects.create(name='farmer', description='Petani'))
+        self.login_url = reverse('authentication:api_login')
+        self.logout_url = reverse('authentication:api_logout')
+
+    def login(self, password='secret-123'):
+        return self.client.post(
+            self.login_url, {'username': 'sari', 'password': password}, content_type='application/json'
+        )
+
+    def test_login_returns_token_that_authenticates(self):
+        token = self.login().json()['token']
+
+        response = self.client.post(self.logout_url, HTTP_AUTHORIZATION=f'Token {token}')
+
+        self.assertEqual(response.status_code, 204)
+
+    def test_wrong_password_is_rejected_without_token(self):
+        response = self.login('wrong')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn('token', response.json())
+
+    def test_user_without_role_cannot_get_token(self):
+        self.user.roles.clear()
+
+        self.assertEqual(self.login().status_code, 400)
+
+    def test_logout_revokes_token(self):
+        token = self.login().json()['token']
+        self.client.post(self.logout_url, HTTP_AUTHORIZATION=f'Token {token}')
+
+        response = self.client.post(self.logout_url, HTTP_AUTHORIZATION=f'Token {token}')
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_new_login_revokes_previous_token(self):
+        old = self.login().json()['token']
+        self.login()
+
+        response = self.client.post(self.logout_url, HTTP_AUTHORIZATION=f'Token {old}')
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_api_login_revokes_web_session(self):
+        web = Client()
+        web.post(reverse('authentication:login'), {'username': 'sari', 'password': 'secret-123'})
+        self.assertTrue(Session.objects.filter(user=self.user).exists())
+
+        self.login()
+
+        self.assertFalse(Session.objects.filter(user=self.user).exists())
+
+    def test_web_login_revokes_token(self):
+        old = self.login().json()['token']
+
+        Client().post(reverse('authentication:login'), {'username': 'sari', 'password': 'secret-123'})
+
+        response = self.client.post(self.logout_url, HTTP_AUTHORIZATION=f'Token {old}')
+        self.assertEqual(response.status_code, 401)
+
+    def test_unauthenticated_error_keeps_login_required_contract(self):
+        response = self.client.post(self.logout_url)
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()['error_code'], 'login_required')

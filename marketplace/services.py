@@ -157,22 +157,3 @@ def category_facets(params):
         product_count=Count('products', filter=Q(products__in=matching)),
     ).order_by('name')
 
-
-def serialize_product(product):
-    return {
-        'id': product.id,
-        'name': product.name,
-        'description': product.description,
-        'image_url': product.photo_url,
-        'price': product.price,
-        'unit': product.unit,
-        'stock': product.stock,
-        'min_order': product.min_order,
-        'is_available': product.is_available,
-        'category': {'name': product.category.name, 'slug': product.category.slug},
-        'merchant': product.merchant_name,
-        'location': product.location,
-        'latitude': float(product.latitude) if product.latitude is not None else None,
-        'longitude': float(product.longitude) if product.longitude is not None else None,
-        'updated_at': product.updated_at.isoformat(),
-    }

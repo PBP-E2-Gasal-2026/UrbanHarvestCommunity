@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import views
+from .api import api_location, api_mine
 
 app_name = 'map_module'
 
@@ -13,4 +14,6 @@ urlpatterns = [
     path('locations/<int:pk>/delete/', views.location_delete, name='location_delete'),
     path('api/locations/', views.api_locations, name='api_locations'),
     path('api/nearby/', views.api_nearby, name='api_nearby'),
+    path('api/mine/', api_mine, name='api_mine'),
+    path('api/locations/<int:pk>/', api_location, name='api_location'),
 ]

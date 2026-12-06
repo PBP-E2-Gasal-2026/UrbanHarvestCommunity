@@ -2,6 +2,7 @@ from functools import wraps
 
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
+from rest_framework.permissions import BasePermission
 
 
 def has_role(user, *roles):
@@ -49,3 +50,18 @@ def is_seller(user):
 
 member_required = _guard(is_member)
 seller_required = _guard(is_seller)
+
+
+def drf_permission(check):
+    """Versi DRF dari ``_guard``. Pasangkan dengan IsAuthenticated agar tamu dapat 401, bukan 403."""
+    class Permission(BasePermission):
+        def has_permission(self, request, view):
+            return check(request.user)
+    return Permission
+
+
+IsAdmin = drf_permission(is_admin)
+IsMember = drf_permission(is_member)
+IsSeller = drf_permission(is_seller)
+IsFarmer = drf_permission(lambda user: has_role(user, 'farmer'))
+IsSellerRole = drf_permission(lambda user: has_role(user, 'farmer-seller'))
