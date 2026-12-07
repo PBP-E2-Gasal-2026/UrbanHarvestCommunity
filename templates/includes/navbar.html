@@ -1,6 +1,8 @@
+{% load static %}
 <header class="absolute top-0 left-0 right-0 z-50 pt-5 px-4 sm:px-6 lg:px-8">
     <div class="max-w-7xl mx-auto flex items-center justify-between">
-        <a href="{% url 'main:show_main' %}" class="flex items-center text-white group">
+        <a href="{% url 'main:show_main' %}" class="flex items-center gap-2.5 text-white group">
+            <img src="{% static 'images/logo.svg' %}" alt="" class="h-9 w-9 rounded-xl shadow-sm" width="36" height="36">
             <span class="text-xl font-bold tracking-tight text-white drop-shadow-sm">Urban Harvest</span>
         </a>
 
