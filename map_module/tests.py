@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
+from rest_framework.authtoken.models import Token
 
 from authentication.models import Role, Session, User
 
@@ -307,14 +308,25 @@ class NearbyTests(TestCase):
                 resp = self.post({'lat': -6.37, 'lng': 106.83, 'radius_km': radius})
                 self.assertEqual(resp.status_code, 400)
 
-    def test_csrf_is_enforced(self):
+    def test_csrf_is_enforced_for_session_users(self):
         from django.test import Client
         strict = Client(enforce_csrf_checks=True)
+        login(strict, make_user('sesi', 'farmer'))
         resp = strict.post(
             reverse('map_module:api_nearby'), data=json.dumps({'lat': 1, 'lng': 1}),
             content_type='application/json',
         )
         self.assertEqual(resp.status_code, 403)
+
+    def test_guest_and_token_clients_need_no_csrf_cookie(self):
+        from django.test import Client
+        strict = Client(enforce_csrf_checks=True)
+        body = json.dumps({'lat': 1, 'lng': 1})
+        url = reverse('map_module:api_nearby')
+        self.assertEqual(strict.post(url, data=body, content_type='application/json').status_code, 200)
+        token = Token.objects.create(user=make_user('mobil', 'farmer'))
+        resp = strict.post(url, data=body, content_type='application/json', HTTP_AUTHORIZATION=f'Token {token.key}')
+        self.assertEqual(resp.status_code, 200)
 
 
 class DetailPrivacyTests(TestCase):
@@ -355,6 +367,23 @@ class DetailPrivacyTests(TestCase):
         self.assertEqual((r['Priv']['address'], r['Priv']['contact']), ('', ''))
         self.assertTrue(r['Priv']['detail_owner_only'])
         self.assertFalse(r['Priv']['detail_login_required'])
+
+    def test_token_member_sees_members_details(self):
+        token = Token.objects.create(user=self.other)
+        data = self.client.get(
+            reverse('map_module:api_locations'), HTTP_AUTHORIZATION=f'Token {token.key}'
+        ).json()['results']
+        r = {row['name']: row for row in data}
+        self.assertEqual(r['Mem']['address'], 'Jl. Anggota 2')
+        self.assertEqual(r['Priv']['address'], '')
+
+    def test_token_owner_sees_own_private_details_in_nearby(self):
+        token = Token.objects.create(user=self.owner)
+        data = self.client.post(
+            reverse('map_module:api_nearby'), data=json.dumps({'lat': -6.2, 'lng': 106.8}),
+            content_type='application/json', HTTP_AUTHORIZATION=f'Token {token.key}',
+        ).json()['results']
+        self.assertEqual({row['name']: row for row in data}['Priv']['address'], 'Jl. Rahasia 3')
 
     def test_owner_sees_own_private_details(self):
         login(self.client, self.owner)

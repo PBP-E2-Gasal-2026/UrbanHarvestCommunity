@@ -1,14 +1,16 @@
-import json
 import re
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.http import Http404, JsonResponse
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
+from rest_framework.decorators import api_view
+from rest_framework.exceptions import ParseError
+from rest_framework.response import Response
 
 from .forms import LocationForm
 from .geo import parse_coordinates
@@ -178,20 +180,21 @@ def location_delete(request, pk):
 
 
 def _error(message, status=400):
-    return JsonResponse({'error': message}, status=status)
+    return Response({'error': message}, status=status)
 
 
-@require_GET
+@api_view(['GET'])
 def api_locations(request):
     """Daftar lokasi aktif. Query: ``q``, ``kind`` (boleh diulang / dipisah koma)."""
     locations = _filtered_locations(
-        request.GET.get('q', '').strip()[:100], parse_kinds(request.GET.getlist('kind'))
+        request.query_params.get('q', '').strip()[:100],
+        parse_kinds(request.query_params.getlist('kind')),
     )
     results = build_payload(locations, request.user)
-    return JsonResponse({'count': len(results), 'results': results})
+    return Response({'count': len(results), 'results': results})
 
 
-@require_POST
+@api_view(['POST'])
 def api_nearby(request):
     """Urutkan lokasi dari yang terdekat.
 
@@ -201,8 +204,8 @@ def api_nearby(request):
     ``radius_km`` opsional; kosong/null = semua jarak.
     """
     try:
-        body = json.loads(request.body or b'{}')
-    except (json.JSONDecodeError, UnicodeDecodeError):
+        body = request.data
+    except ParseError:
         return _error('Body harus berupa JSON yang valid.')
     if not isinstance(body, dict):
         return _error('Body harus berupa objek JSON.')
@@ -224,4 +227,4 @@ def api_nearby(request):
 
     locations = _filtered_locations(query.strip()[:100], parse_kinds(kinds))
     results = build_payload(locations, request.user, origin=origin, radius_km=radius_km)
-    return JsonResponse({'count': len(results), 'results': results})
+    return Response({'count': len(results), 'results': results})

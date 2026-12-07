@@ -4,11 +4,15 @@ import threading
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db import OperationalError, close_old_connections, transaction
-from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET
+from rest_framework.decorators import api_view, parser_classes, permission_classes
+from rest_framework.exceptions import ParseError, UnsupportedMediaType
+from rest_framework.parsers import JSONParser
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
 from .exceptions import InvalidSearch, QueueFull, RateLimited
 from .jobs import process_job, submit_job
@@ -17,6 +21,8 @@ from .openrouter import load_json
 from .service import SearchService
 
 logger = logging.getLogger(__name__)
+
+MAX_BODY_BYTES = 12000
 
 ERROR_MESSAGES = {
     "marketplace_unavailable": "Data marketplace belum tersedia. Silakan coba lagi nanti.",
@@ -50,53 +56,55 @@ def search(request):
     return render(request, "llm_searching/search.html")
 
 
-@never_cache
-@require_POST
-def create_job(request):
-    if not request.user.is_authenticated:
-        return JsonResponse(
-            {
-                "error_code": "login_required",
-                "message": "Silakan masuk terlebih dahulu.",
-            },
-            status=401,
-        )
-    try:
-        if request.content_type != "application/json" or len(request.body) > 12000:
+class StrictJSONParser(JSONParser):
+    """Tolak body besar, kunci ganda, dan NaN/Infinity (``load_json``), bukan json.loads biasa."""
+
+    def parse(self, stream, media_type=None, parser_context=None):
+        raw = stream.read(MAX_BODY_BYTES + 1)
+        if len(raw) > MAX_BODY_BYTES:
             raise InvalidSearch("Kirim prompt sebagai JSON yang valid.")
-        payload = load_json(request.body.decode("utf-8"))
+        try:
+            return load_json(raw.decode("utf-8"))
+        except (ValueError, UnicodeError) as exc:
+            raise ParseError("JSON tidak valid.") from exc
+
+
+@never_cache
+@api_view(["POST"])
+@parser_classes([StrictJSONParser])
+@permission_classes([IsAuthenticated])
+def create_job(request):
+    try:
+        payload = request.data
         if not isinstance(payload, dict) or set(payload) != {"prompt"}:
             raise InvalidSearch("Kirim satu field prompt.")
         job = submit_job(request.user.pk, payload["prompt"])
         if settings.LLM_INLINE_JOBS:
             transaction.on_commit(lambda: _start_inline_job(job.pk))
-    except (ValueError, UnicodeError, InvalidSearch) as exc:
-        message = str(exc) if isinstance(exc, InvalidSearch) else "JSON tidak valid."
-        return JsonResponse(
-            {"error_code": "invalid_search", "message": message}, status=400
+    except (InvalidSearch, ParseError, UnsupportedMediaType) as exc:
+        message = (
+            "Kirim prompt sebagai JSON yang valid."
+            if isinstance(exc, UnsupportedMediaType)
+            else str(exc.detail if isinstance(exc, ParseError) else exc)
         )
+        return Response({"error_code": "invalid_search", "message": message}, status=400)
     except RateLimited as exc:
-        response = JsonResponse(
-            {
-                "error_code": exc.code,
-                "message": str(exc),
-                "retry_after": exc.retry_after,
-            },
+        return Response(
+            {"error_code": exc.code, "message": str(exc), "retry_after": exc.retry_after},
             status=429,
+            headers={"Retry-After": str(exc.retry_after)},
         )
-        response["Retry-After"] = str(exc.retry_after)
-        return response
     except QueueFull as exc:
-        return JsonResponse({"error_code": exc.code, "message": str(exc)}, status=429)
+        return Response({"error_code": exc.code, "message": str(exc)}, status=429)
     except OperationalError:
-        return JsonResponse(
+        return Response(
             {
                 "error_code": "temporarily_unavailable",
                 "message": "Pencarian sedang sibuk. Silakan coba lagi.",
             },
             status=503,
         )
-    return JsonResponse(
+    return Response(
         {
             "id": str(job.pk),
             "status": job.status,
@@ -107,16 +115,9 @@ def create_job(request):
 
 
 @never_cache
-@require_GET
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
 def job_status(request, job_id):
-    if not request.user.is_authenticated:
-        return JsonResponse(
-            {
-                "error_code": "login_required",
-                "message": "Silakan masuk terlebih dahulu.",
-            },
-            status=401,
-        )
     job = get_object_or_404(SearchJob, pk=job_id, owner_id=request.user.pk)
     result = dict(job.result)
     result.update(id=str(job.pk), status=job.status, error_code=job.error_code)
@@ -124,4 +125,4 @@ def job_status(request, job_id):
         result["explanation"] = ERROR_MESSAGES.get(
             job.error_code, ERROR_MESSAGES["search_failed"]
         )
-    return JsonResponse(result)
+    return Response(result)

@@ -6,6 +6,7 @@ from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
+from rest_framework.authtoken.models import Token
 
 from .forms import (
     LoginForm,
@@ -18,6 +19,18 @@ from .models import Merchant, Profile, Role, SellerApplication, Session, User
 from .permissions import admin_required, has_role, role_required
 
 
+def create_member(cleaned):
+    """Akun baru berperan Petani + profil kosong. Dipakai halaman web dan API."""
+    with transaction.atomic():
+        user = User.objects.create_user(
+            username=cleaned['username'], email=cleaned['email'], password=cleaned['password'],
+        )
+        role, _ = Role.objects.get_or_create(name='farmer', defaults={'description': 'Petani'})
+        user.roles.add(role)
+        Profile.objects.create(user=user)
+    return user
+
+
 def register_view(request):
     if request.user.is_authenticated:
         return redirect('main:show_main')
@@ -25,17 +38,7 @@ def register_view(request):
     if request.method == 'POST':
         form = RegistrationForm(request.POST)
         if form.is_valid():
-            with transaction.atomic():
-                user = User.objects.create_user(
-                    username=form.cleaned_data['username'],
-                    email=form.cleaned_data['email'],
-                    password=form.cleaned_data['password'],
-                )
-                role, _ = Role.objects.get_or_create(
-                    name='farmer', defaults={'description': 'Petani'}
-                )
-                user.roles.add(role)
-                Profile.objects.create(user=user) ############################################################
+            create_member(form.cleaned_data)
             return redirect('authentication:login')
     else:
         form = RegistrationForm()
@@ -47,6 +50,7 @@ def _revoke_sessions(user):
     if tokens:
         DjangoSession.objects.filter(session_key__in=tokens).delete()
         Session.objects.filter(user=user).delete()
+    Token.objects.filter(user=user).delete()
 
 
 def login_view(request):
@@ -148,6 +152,27 @@ def merchant_edit_view(request):
     })
 
 
+def review_application(pk, cleaned, reviewer):
+    """Putuskan pengajuan pending. False bila sudah ditinjau. Dipakai halaman web dan API."""
+    with transaction.atomic():
+        application = get_object_or_404(SellerApplication.objects.select_for_update(), pk=pk)
+        if application.status != SellerApplication.Status.PENDING:
+            return False
+
+        application.status = cleaned['decision']
+        application.admin_note = cleaned['admin_note']
+        application.reviewed_by = reviewer
+        application.reviewed_at = timezone.now()
+        application.save()
+
+        if application.status == SellerApplication.Status.APPROVED:
+            role, _ = Role.objects.get_or_create(
+                name='farmer-seller', defaults={'description': 'Petani penjual'}
+            )
+            application.applicant.roles.add(role)
+    return True
+
+
 @admin_required
 def seller_application_list_view(request):
     applications = (
@@ -170,25 +195,9 @@ def seller_application_review_view(request, pk):
         messages.error(request, 'Keputusan tidak valid.')
         return redirect('authentication:seller_applications')
 
-    with transaction.atomic():
-        application = get_object_or_404(
-            SellerApplication.objects.select_for_update(), pk=pk
-        )
-        if application.status != SellerApplication.Status.PENDING:
-            messages.error(request, 'Pengajuan ini sudah ditinjau.')
-            return redirect('authentication:seller_applications')
-
-        application.status = form.cleaned_data['decision']
-        application.admin_note = form.cleaned_data['admin_note']
-        application.reviewed_by = request.user
-        application.reviewed_at = timezone.now()
-        application.save()
-
-        if application.status == SellerApplication.Status.APPROVED:
-            role, _ = Role.objects.get_or_create(
-                name='farmer-seller', defaults={'description': 'Petani penjual'}
-            )
-            application.applicant.roles.add(role)
+    if not review_application(pk, form.cleaned_data, request.user):
+        messages.error(request, 'Pengajuan ini sudah ditinjau.')
+        return redirect('authentication:seller_applications')
 
     messages.success(request, 'Pengajuan berhasil ditinjau.')
     return redirect('authentication:seller_applications')
