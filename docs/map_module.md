@@ -122,3 +122,16 @@ python manage.py test map_module
   `templates/includes/navbar.html` dua tautan. Branch marketplace mengubah area yang sama, jadi konflik kecil yang
   tinggal digabung: pertahankan baris kedua belah pihak.
 - `static/css/style.css` adalah hasil build. Bila konflik, selesaikan dengan menjalankan `npm run build:css` ulang.
+
+## API untuk aplikasi mobile (Django REST Framework)
+
+Endpoint `/map/api/locations/`, `/map/api/nearby/`, `/map/api/mine/`, dan `/map/api/locations/<id>/` dipakai
+juga oleh aplikasi Flutter. Respons dibentuk oleh `LocationSerializer` (`map_module/serializers.py`), yang
+membungkus `services.serialize_location` sehingga web dan mobile membaca JSON yang sama, termasuk aturan privasi
+alamat & kontak. Input POST/PATCH tetap divalidasi `LocationForm`, jadi aturannya sama persis dengan form web.
+Autentikasi mobile memakai header `Authorization: Token <token>` dari `/auth/api/login/`.
+
+## Data contoh
+
+`python manage.py seed_map` menambahkan 8 lokasi contoh (fiktif) di sekitar Depok dan Jakarta. Aman dijalankan
+berulang karena lokasi dicari berdasarkan nama.

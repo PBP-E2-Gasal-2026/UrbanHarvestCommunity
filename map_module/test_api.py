@@ -1,3 +1,5 @@
+import os
+
 from django.test import TestCase
 
 from authentication.test_api import auth
@@ -112,3 +114,25 @@ class LocationManageApiTests(TestCase):
         self.assertEqual(self.send('get', f'/map/api/locations/{hidden.pk}/', self.other).status_code, 404)
         self.assertEqual(self.send('get', f'/map/api/locations/{hidden.pk}/', self.farmer).status_code, 200)
         self.assertEqual(self.send('get', f'/map/api/locations/{active.pk}/', self.farmer).json()['address'], 'Jl. Rahasia')
+
+
+class SerializerAndSeedTests(TestCase):
+    def test_public_list_uses_serializer_and_hides_private_details(self):
+        make_location(name='Rahasia', detail_visibility='private', contact_info='0812')
+        item = self.client.get('/map/api/locations/').json()['results'][0]
+
+        self.assertEqual(item['name'], 'Rahasia')
+        self.assertEqual((item['address'], item['contact']), ('', ''))
+        self.assertTrue(item['detail_locked'])
+        self.assertNotIn('is_active', item)  # field kelola hanya untuk "Lokasi saya"
+
+    def test_seed_map_is_idempotent(self):
+        from django.core.management import call_command
+
+        call_command('seed_map', stdout=open(os.devnull, 'w'))  # noqa: SIM115
+        first = Location.objects.count()
+        call_command('seed_map', stdout=open(os.devnull, 'w'))  # noqa: SIM115
+
+        self.assertGreaterEqual(first, 6)
+        self.assertEqual(Location.objects.count(), first)
+        self.assertEqual(self.client.get('/map/api/locations/').json()['count'], first)
