@@ -21,6 +21,7 @@ from .permissions import (
     can_manage_locations,
     is_admin,
 )
+from .serializers import LocationSerializer
 from .services import (
     MAX_MARKERS,
     RADIUS_CHOICES_KM,
@@ -190,7 +191,7 @@ def api_locations(request):
         request.query_params.get('q', '').strip()[:100],
         parse_kinds(request.query_params.getlist('kind')),
     )
-    results = build_payload(locations, request.user)
+    results = LocationSerializer(locations, many=True, context={'request': request}).data
     return Response({'count': len(results), 'results': results})
 
 
