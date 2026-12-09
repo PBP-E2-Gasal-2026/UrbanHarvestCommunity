@@ -160,12 +160,12 @@ STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
-MEDIA_URL = 'media/'
-MEDIA_ROOT = BASE_DIR / 'media'
 WHITENOISE_USE_FINDERS = True
 
+# User uploads (profile and product photos). Point MEDIA_ROOT at a persistent
+# volume in production so uploads survive redeploys.
 MEDIA_URL = 'media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_ROOT = Path(os.getenv('MEDIA_ROOT') or BASE_DIR / 'media')
 
 # Django 5 uses EMAIL_BACKEND; MAILERS is a Django 6 setting.
 EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
