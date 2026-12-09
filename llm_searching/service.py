@@ -2,6 +2,7 @@
 
 from .exceptions import InvalidSearch, ProviderUnavailable
 from .filters import (
+    is_recommendation,
     normalize_category_filters,
     parse_filters,
     recommendation_defaults,
@@ -9,8 +10,7 @@ from .filters import (
 )
 from .marketplace import MarketplaceRepository
 from .openrouter import INTENTS, OpenRouterClient
-
-CLARIFY = "Produk yang sesuai belum ditemukan. Perjelas nama produk, lokasi, atau rentang harga yang Anda inginkan."
+from .responses import CLARIFY_EMPTY, CLARIFY_UNCLEAR, compose
 
 
 class SearchService:
@@ -45,26 +45,14 @@ class SearchService:
         ):
             raise InvalidSearch("Kondisi pencarian tidak valid.")
         if extraction["status"] == "needs_clarification" or unsupported:
-            return {
-                "status": "needs_clarification",
-                "filters": {},
-                "products": [],
-                "degraded": False,
-                "explanation": "Mohon perjelas pencarian menggunakan nama produk, kategori, harga per satuan, lokasi, atau stok. Sebagian kriteria belum didukung.",
-            }
+            return self._clarify({}, CLARIFY_UNCLEAR)
         filters = normalize_category_filters(
             parse_filters(extraction["filters"]), category_slugs
         )
         filters = recommendation_defaults(prompt, filters, intent=intent)
         candidates = self.repository.search(filters)
         if not candidates:
-            return {
-                "status": "needs_clarification",
-                "filters": filters.to_dict(),
-                "products": [],
-                "explanation": CLARIFY,
-                "degraded": False,
-            }
+            return self._clarify(filters.to_dict(), CLARIFY_EMPTY)
         try:
             suggestions = self.client.suggest(prompt, filters, candidates)
             selected = self._ground(suggestions, candidates, filters)
@@ -77,36 +65,29 @@ class SearchService:
             # reorder it nor hide the cheapest/most expensive matching candidate.
             reasons_by_id = {card.id: reasons for card, reasons in selected}
             selected = [(card, reasons_by_id.get(card.id, [])) for card in candidates]
-        explanations = []
-        if filters.sort == "price_asc":
-            explanations.append(
-                "Produk sesuai pencarian, diurutkan berdasarkan harga tercantum dari yang termurah."
-            )
-        elif filters.sort == "price_desc":
-            explanations.append(
-                "Produk sesuai pencarian, diurutkan berdasarkan harga tercantum dari yang tertinggi."
-            )
-        for card, reasons in selected:
-            price = f"{card.price:,}".replace(",", ".")
-            sentence = f"{card.name}: Rp{price}/{card.unit}, lokasi {card.location}, stok {card.stock}."
-            if "within_budget" in reasons:
-                sentence += " Harga sesuai batas pencarian."
-            if "matches_location" in reasons:
-                sentence += " Lokasi sesuai pencarian."
-            if "available" in reasons:
-                sentence += " Stok tersedia."
-            explanations.append(sentence)
-        if degraded:
-            explanations.insert(
-                0,
-                "Suggestion AI belum tersedia; berikut produk hasil filter pencarian.",
-            )
+        notes = ["degraded"] if degraded else []
         return {
             "status": "succeeded",
             "filters": filters.to_dict(),
             "products": [c.to_dict() for c, _ in selected],
-            "explanation": "\n".join(explanations),
+            "explanation": compose(
+                prompt,
+                filters,
+                selected,
+                recommend=is_recommendation(prompt, intent),
+                notes=notes,
+            ),
             "degraded": degraded,
+        }
+
+    @staticmethod
+    def _clarify(filters, explanation):
+        return {
+            "status": "needs_clarification",
+            "filters": filters,
+            "products": [],
+            "explanation": explanation,
+            "degraded": False,
         }
 
     def _ground(self, payload, candidates, filters):
