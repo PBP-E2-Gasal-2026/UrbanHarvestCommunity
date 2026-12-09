@@ -101,6 +101,21 @@ class ServiceTests(SimpleTestCase):
             self.service.run("tomat")
         self.repo.search.assert_not_called()
 
+    def test_intent_is_optional_but_must_be_known(self):
+        self.client.extract.return_value["intent"] = "search"
+        self.assertEqual(self.service.run("tomat")["status"], "succeeded")
+        for intent in ("delete", "", None, ["recommend"]):
+            with self.subTest(intent=intent), self.assertRaises(InvalidSearch):
+                self.client.extract.return_value["intent"] = intent
+                self.service.run("tomat")
+
+    def test_model_recommend_intent_sorts_by_best_price_even_with_typos(self):
+        self.client.extract.return_value.update(
+            intent="recommend", filters={"categories": ["sayuran"]}
+        )
+        result = self.service.run("kasih ide syuran buat masak")
+        self.assertEqual(result["filters"]["sort"], "price_asc")
+
     def test_hallucinated_ids_duplicates_and_unproven_reasons_fall_back(self):
         invalid = [
             [{"id": 99, "reasons": []}],

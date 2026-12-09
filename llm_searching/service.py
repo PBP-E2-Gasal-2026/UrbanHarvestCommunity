@@ -8,7 +8,7 @@ from .filters import (
     validate_prompt,
 )
 from .marketplace import MarketplaceRepository
-from .openrouter import OpenRouterClient
+from .openrouter import INTENTS, OpenRouterClient
 
 CLARIFY = "Produk yang sesuai belum ditemukan. Perjelas nama produk, lokasi, atau rentang harga yang Anda inginkan."
 
@@ -22,13 +22,16 @@ class SearchService:
         prompt = validate_prompt(prompt)
         category_slugs = self.repository.category_slugs()
         extraction = self.client.extract(prompt, category_slugs)
-        if not isinstance(extraction, dict) or set(extraction) != {
+        if not isinstance(extraction, dict) or set(extraction) - {"intent"} != {
             "status",
             "filters",
             "clarification",
             "unsupported_conditions",
         }:
             raise InvalidSearch("Respons interpretasi tidak sesuai skema.")
+        intent = extraction.get("intent", "search")
+        if intent not in INTENTS:
+            raise InvalidSearch("Jenis permintaan tidak valid.")
         if extraction["status"] not in (
             "search",
             "needs_clarification",
@@ -52,7 +55,7 @@ class SearchService:
         filters = normalize_category_filters(
             parse_filters(extraction["filters"]), category_slugs
         )
-        filters = recommendation_defaults(prompt, filters)
+        filters = recommendation_defaults(prompt, filters, intent=intent)
         candidates = self.repository.search(filters)
         if not candidates:
             return {

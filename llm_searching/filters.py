@@ -79,10 +79,19 @@ def normalize_category_filters(filters: SearchFilters, category_slugs) -> Search
     return replace(filters, keyword=keyword, categories=categories)
 
 
-def recommendation_defaults(prompt: str, filters: SearchFilters) -> SearchFilters:
+RECOMMEND_PATTERN = re.compile(r"rekom|saran|terbaik")
+
+
+def is_recommendation(prompt: str, intent: str = "search") -> bool:
+    return intent == "recommend" or bool(RECOMMEND_PATTERN.search(prompt.casefold()))
+
+
+def recommendation_defaults(
+    prompt: str, filters: SearchFilters, *, intent: str = "search"
+) -> SearchFilters:
     text = prompt.casefold()
     if (
-        re.search(r"rekomendasi|rekomendasikan|saran|terbaik|harga terbaik", text)
+        is_recommendation(prompt, intent)
         and filters.sort == "newest"
         and not re.search(r"terbaru|newest|terakhir", text)
     ):
