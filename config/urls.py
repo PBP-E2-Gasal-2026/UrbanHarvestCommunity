@@ -32,8 +32,8 @@ urlpatterns = [
     path('forum/', include('community_forum.urls')),
 ]
 
-# Serve uploaded photos in every environment: django.conf.urls.static.static()
-# is a no-op when DEBUG is False, which left uploads unreachable in production.
+# Uploaded photos live in the database (main.storage.DatabaseStorage), so they
+# are served by a view in every environment, DEBUG or not.
 urlpatterns += [
     re_path(rf'^{re.escape(settings.MEDIA_URL.lstrip("/"))}(?P<path>.*)$', media_file, name='media'),
 ]

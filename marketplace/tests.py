@@ -1,12 +1,10 @@
-import shutil
-import tempfile
 from datetime import timedelta
 from io import BytesIO, StringIO
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.http import QueryDict
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
@@ -866,13 +864,6 @@ class ProductImageTests(MarketplaceTestCase):
     def setUp(self):
         super().setUp()
         self.seller.roles.add(Role.objects.create(name='farmer-seller', description='Penjual'))
-        self.media = tempfile.mkdtemp()
-        self.override = override_settings(MEDIA_ROOT=self.media)
-        self.override.enable()
-
-    def tearDown(self):
-        self.override.disable()
-        shutil.rmtree(self.media, ignore_errors=True)
 
     def _png(self, size=(10, 10)):
         buffer = BytesIO()

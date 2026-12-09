@@ -1109,7 +1109,7 @@ python manage.py test marketplace
 
 #### Catatan deployment
 
-Foto yang diunggah (foto profil dan foto produk) disimpan di folder `MEDIA_ROOT` (default `media/`) dan disajikan Django di `/media/` baik saat `DEBUG=True` maupun di produksi. Agar foto tidak hilang saat redeploy, arahkan variabel lingkungan `MEDIA_ROOT` ke volume yang persisten. Produk tetap dapat memakai URL foto.
+Foto yang diunggah (foto profil dan foto produk) disimpan di database lewat `main.storage.DatabaseStorage` (tabel `main_storedfile`, kolom `bytea` di PostgreSQL), sehingga tidak hilang saat redeploy. Foto disajikan oleh Django di `/media/` baik saat `DEBUG=True` maupun di produksi, dengan header `ETag` dan `Cache-Control`. File lama di folder `media/` dapat dipindahkan ke database dengan `python manage.py import_media` (opsi `--source` untuk folder lain); file yang sudah ada dilewati. Produk tetap dapat memakai URL foto.
 
 #### AI Disclosure
 

@@ -1,9 +1,7 @@
-import shutil
-import tempfile
 from io import BytesIO
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.test.client import BOUNDARY, MULTIPART_CONTENT, encode_multipart
 from django.urls import reverse
 from PIL import Image
@@ -59,13 +57,7 @@ class RegisterApiTests(TestCase):
         self.assertEqual(User.objects.count(), 1)
 
 
-@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
 class ProfileApiTests(TestCase):
-    @classmethod
-    def tearDownClass(cls):
-        super().tearDownClass()
-        shutil.rmtree(cls._overridden_settings['MEDIA_ROOT'], ignore_errors=True)
-
     def setUp(self):
         self.me = make_user('sari', 'farmer')
         self.seller = make_user('budi', 'farmer-seller')
