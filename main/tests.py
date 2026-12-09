@@ -1,6 +1,4 @@
 import io
-import shutil
-import tempfile
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
@@ -41,9 +39,7 @@ class MediaServingTests(TestCase):
     """Uploaded photos must be reachable when DEBUG is off (production)."""
 
     def setUp(self):
-        self.media_root = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.media_root)
-        override = override_settings(MEDIA_ROOT=self.media_root, DEBUG=False)
+        override = override_settings(DEBUG=False)
         override.enable()
         self.addCleanup(override.disable)
 
@@ -71,7 +67,7 @@ class MediaServingTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response['Content-Type'], 'image/png')
-        self.assertEqual(b''.join(response.streaming_content), photo.open('rb').read())
+        self.assertEqual(response.content, photo.open('rb').read())
 
     def test_missing_file_returns_404(self):
         response = self.client.get('/media/profiles/tidak-ada.png')

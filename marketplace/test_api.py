@@ -1,9 +1,6 @@
-import shutil
-import tempfile
 from io import BytesIO
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import override_settings
 from django.test.client import BOUNDARY, MULTIPART_CONTENT, encode_multipart
 from PIL import Image
 
@@ -335,13 +332,6 @@ class ProductDetailApiTests(ApiTestCase):
 class ProductPhotoApiTests(ApiTestCase):
     def setUp(self):
         super().setUp()
-        self.media = tempfile.mkdtemp()
-        self.override = override_settings(MEDIA_ROOT=self.media)
-        self.override.enable()
-
-    def tearDown(self):
-        self.override.disable()
-        shutil.rmtree(self.media, ignore_errors=True)
 
     def png(self, name='foto.png'):
         buffer = BytesIO()
