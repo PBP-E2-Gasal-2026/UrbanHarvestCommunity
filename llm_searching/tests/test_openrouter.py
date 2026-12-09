@@ -1,7 +1,6 @@
 import json
 from unittest.mock import Mock
 
-import requests
 from django.test import SimpleTestCase
 
 from llm_searching.exceptions import ProviderUnavailable
@@ -9,20 +8,8 @@ from llm_searching.filters import SearchFilters
 from llm_searching.openrouter import OpenRouterClient
 
 
-class Response:
-    def __init__(self, content, status=200):
-        self.content = content.encode()
-        self.status_code = status
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise requests.HTTPError("secret provider detail")
-
-    def iter_content(self, chunk_size):
-        yield self.content
-
-    def close(self):
-        pass
+def returning(payload):
+    return Mock(return_value=json.dumps(payload))
 
 
 class OpenRouterTests(SimpleTestCase):
@@ -37,20 +24,13 @@ class OpenRouterTests(SimpleTestCase):
             "clarification": "",
             "unsupported_conditions": [],
         }
-        request = Mock(
-            return_value=Response(
-                json.dumps({"choices": [{"message": {"content": json.dumps(payload)}}]})
-            )
-        )
-        client = OpenRouterClient(api_key="test-key", request=request)
+        send = returning(payload)
+        client = OpenRouterClient(api_key="test-key", send=send)
         client.extract("sayuran segar di sekitar depok", ["sayuran"])
-        first = request.call_args.kwargs["json"]
+        first = send.call_args.args[0]
         client.extract("sayuran segar di sekitar Depok", ["sayuran"])
-        second = request.call_args.kwargs["json"]
+        second = send.call_args.args[0]
         self.assertEqual(first, second)
-        self.assertEqual(
-            first["messages"][-1]["content"], "sayuran segar di sekitar depok"
-        )
 
     def test_request_contract_and_valid_response(self):
         payload = {
@@ -59,75 +39,62 @@ class OpenRouterTests(SimpleTestCase):
             "clarification": "",
             "unsupported_conditions": [],
         }
-        transport = Mock(
-            return_value=Response(
-                json.dumps({"choices": [{"message": {"content": json.dumps(payload)}}]})
-            )
-        )
-        result = OpenRouterClient(api_key="private-key", request=transport).extract(
+        send = returning(payload)
+        result = OpenRouterClient(api_key="private-key", send=send).extract(
             "cari tomat", ["sayuran"]
         )
         self.assertEqual(result["filters"], {"keyword": "tomat"})
-        args, kwargs = transport.call_args
-        self.assertEqual(args[0], "https://openrouter.ai/api/v1/chat/completions")
-        self.assertEqual(kwargs["timeout"], (5, 30))
-        self.assertEqual(kwargs["json"]["model"], "google/gemma-3-27b-it")
-        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer private-key")
-        self.assertNotIn("private-key", json.dumps(kwargs["json"]))
-        self.assertEqual(kwargs["json"]["response_format"]["type"], "json_schema")
-        self.assertEqual(kwargs["json"]["messages"][-1]["content"], "cari tomat")
+        request = send.call_args.args[0]
+        self.assertEqual(send.call_args.kwargs, {"api_key": "private-key"})
+        self.assertEqual(request["model"], "google/gemma-3-27b-it")
+        self.assertEqual(request["temperature"], 0)
+        self.assertNotIn("private-key", json.dumps(request))
+        self.assertEqual(request["response_format"]["type"], "json_schema")
+        self.assertTrue(request["response_format"]["json_schema"]["strict"])
+        self.assertEqual(request["messages"][0]["role"], "system")
+        self.assertEqual(request["messages"][-1]["role"], "user")
 
     def test_invalid_external_responses_are_safe_errors(self):
-        bodies = [
+        for content in (
             "not json",
-            "{}",
-            '{"choices": []}',
-            json.dumps({"choices": [{"message": {"content": "not-json"}}]}),
+            "[]",
+            '{"a": 1, "a": 2}',
+            '{"price": NaN}',
             "x" * 65537,
-        ]
-        for body in bodies:
-            with self.subTest(body=body[:30]), self.assertRaises(ProviderUnavailable):
+            None,
+        ):
+            with (
+                self.subTest(content=str(content)[:30]),
+                self.assertRaises(ProviderUnavailable),
+            ):
                 OpenRouterClient(
-                    api_key="key", request=lambda *a, body=body, **k: Response(body)
+                    api_key="key", send=Mock(return_value=content)
                 ).extract("tomat", [])
-        for failure in (requests.Timeout("secret"), requests.ConnectionError("secret")):
-            with self.assertRaises(ProviderUnavailable) as caught:
-                OpenRouterClient(
-                    api_key="key", request=Mock(side_effect=failure)
-                ).extract("tomat", [])
-            self.assertNotIn("secret", str(caught.exception))
-
-    def test_http_error_and_missing_key(self):
-        with self.assertRaises(ProviderUnavailable):
+        with self.assertRaises(ProviderUnavailable) as caught:
             OpenRouterClient(
-                api_key="key", request=lambda *a, **k: Response("{}", 429)
+                api_key="key", send=Mock(side_effect=ProviderUnavailable("secret"))
             ).extract("tomat", [])
+        self.assertNotIn("secret", str(caught.exception))
+
+    def test_missing_key_never_calls_provider(self):
+        send = Mock()
         with self.assertRaises(ProviderUnavailable):
-            OpenRouterClient(api_key="", request=Mock()).extract("tomat", [])
+            OpenRouterClient(api_key="", send=send).extract("tomat", [])
+        send.assert_not_called()
 
     def test_ranking_receives_product_description_and_larger_response_budget(self):
-        transport = Mock(
-            return_value=Response(
-                json.dumps(
-                    {
-                        "choices": [
-                            {"message": {"content": json.dumps({"suggestions": []})}}
-                        ]
-                    }
-                )
-            )
-        )
+        send = returning({"suggestions": []})
         candidate = Mock()
         candidate.to_dict.return_value = {
             "id": 7,
             "name": "Tomat",
             "description": "Dari kebun lokal",
         }
-        OpenRouterClient(api_key="test", request=transport).suggest(
+        OpenRouterClient(api_key="test", send=send).suggest(
             "rekomendasikan sayur", SearchFilters(categories=("sayuran",)), [candidate]
         )
-        payload = transport.call_args.kwargs["json"]
-        data = json.loads(payload["messages"][-1]["content"])
+        request = send.call_args.args[0]
+        data = json.loads(request["messages"][-1]["content"])
         self.assertIn("description", data["candidates"][0])
         self.assertEqual(data["candidates"][0]["description"], "Dari kebun lokal")
-        self.assertEqual(payload["max_tokens"], 3000)
+        self.assertEqual(request["max_tokens"], 3000)

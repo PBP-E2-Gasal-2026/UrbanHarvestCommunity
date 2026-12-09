@@ -1,13 +1,11 @@
-"""Bounded HTTP boundary. Model output never supplies executable operations."""
+"""OpenRouter boundary (official SDK). Model output never supplies executable operations."""
 
 import json
-import time
 
-import requests
 from django.conf import settings
 
 from .exceptions import ProviderUnavailable
-from .provider_http import bounded_post
+from .provider_http import MAX_CONTENT_CHARS, bounded_chat
 
 FILTER_SCHEMA = {
     "type": "object",
@@ -180,72 +178,51 @@ def load_json(text):
     )
 
 
+MODEL = "google/gemma-3-27b-it"
+
+
 class OpenRouterClient:
-    def __init__(self, *, api_key=None, request=None):
+    def __init__(self, *, api_key=None, send=None):
         self.api_key = (
             getattr(settings, "OPENROUTER_API_KEY", "") if api_key is None else api_key
         )
-        self.request = request or bounded_post
+        # ``send(request, api_key=...)`` returns the assistant's message text.
+        self.send = send or bounded_chat
 
     def _complete(self, system, data, schema, name):
         if not self.api_key:
             raise ProviderUnavailable("Pencarian cerdas belum dikonfigurasi.")
-        response = None
-        try:
-            started = time.monotonic()
-            response = self.request(
-                "https://openrouter.ai/api/v1/chat/completions",
-                headers={"Authorization": f"Bearer {self.api_key}"},
-                json={
-                    "model": "google/gemma-3-27b-it",
-                    "temperature": 0,
-                    "max_tokens": 3000,
-                    "provider": {"require_parameters": True},
-                    "response_format": {
-                        "type": "json_schema",
-                        "json_schema": {"name": name, "strict": True, "schema": schema},
-                    },
-                    "messages": [
-                        {"role": "system", "content": system},
-                        {
-                            "role": "user",
-                            "content": data
-                            if isinstance(data, str)
-                            else json.dumps(data, ensure_ascii=False),
-                        },
-                    ],
+        request = {
+            "model": MODEL,
+            "temperature": 0,
+            "max_tokens": 3000,
+            "provider": {"require_parameters": True},
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": name, "strict": True, "schema": schema},
+            },
+            "messages": [
+                {"role": "system", "content": system},
+                {
+                    "role": "user",
+                    "content": data
+                    if isinstance(data, str)
+                    else json.dumps(data, ensure_ascii=False),
                 },
-                timeout=(5, 30),
-                stream=True,
-            )
-            response.raise_for_status()
-            body = bytearray()
-            for chunk in response.iter_content(chunk_size=8192):
-                body.extend(chunk)
-                if len(body) > 65536 or time.monotonic() - started > 35:
-                    raise ValueError("Response limit")
-            envelope = load_json(body.decode("utf-8"))
-            content = envelope["choices"][0]["message"]["content"]
-            if not isinstance(content, str):
-                raise TypeError("Response content must be text")
+            ],
+        }
+        try:
+            content = self.send(request, api_key=self.api_key)
+            if not isinstance(content, str) or len(content) > MAX_CONTENT_CHARS:
+                raise TypeError("Response content must be bounded text")
             payload = load_json(content)
             if not isinstance(payload, dict):
                 raise TypeError("Response must be an object")
             return payload
-        except (
-            requests.RequestException,
-            ValueError,
-            KeyError,
-            IndexError,
-            TypeError,
-            UnicodeError,
-        ) as exc:
+        except (ProviderUnavailable, ValueError, TypeError) as exc:
             raise ProviderUnavailable(
                 "Layanan pencarian cerdas tidak tersedia. Silakan coba lagi."
             ) from exc
-        finally:
-            if response is not None:
-                response.close()
 
     def extract(self, prompt, categories):
         return self._complete(

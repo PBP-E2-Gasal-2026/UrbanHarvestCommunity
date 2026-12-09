@@ -8,3 +8,4 @@ python-dotenv
 Pillow
 pika==1.3.2
 djangorestframework
+openrouter==1.3.267
