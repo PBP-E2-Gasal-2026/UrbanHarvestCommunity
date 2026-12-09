@@ -29,4 +29,7 @@ jobs:
             exit 1
           }
 
-          git push "$PWS_URL" HEAD:master
+          # PWS is only a deploy mirror of GitHub main. If main's history is
+          # ever rewritten (e.g. an amended merge), a plain push is rejected as
+          # non-fast-forward, so force PWS to match main exactly.
+          git push --force "$PWS_URL" HEAD:master
