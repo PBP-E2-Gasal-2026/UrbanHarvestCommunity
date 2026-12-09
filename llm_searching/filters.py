@@ -16,6 +16,16 @@ class SearchFilters:
     sort: str = "newest"
     limit: int = 20
 
+    def is_empty(self):
+        return not (
+            self.keyword
+            or self.location
+            or self.categories
+            or self.min_price is not None
+            or self.max_price is not None
+            or self.in_stock
+        )
+
     def to_dict(self):
         result = asdict(self)
         result["categories"] = list(self.categories)
@@ -79,14 +89,24 @@ def normalize_category_filters(filters: SearchFilters, category_slugs) -> Search
     return replace(filters, keyword=keyword, categories=categories)
 
 
-def recommendation_defaults(prompt: str, filters: SearchFilters) -> SearchFilters:
-    text = prompt.casefold()
-    if (
-        re.search(r"rekomendasi|rekomendasikan|saran|terbaik|harga terbaik", text)
-        and filters.sort == "newest"
-        and not re.search(r"terbaru|newest|terakhir", text)
+RECOMMEND_PATTERN = re.compile(r"rekom|saran|terbaik")
+
+
+def is_recommendation(prompt: str, intent: str = "search") -> bool:
+    return intent == "recommend" or bool(RECOMMEND_PATTERN.search(prompt.casefold()))
+
+
+def recommendation_defaults(
+    prompt: str, filters: SearchFilters, *, intent: str = "search"
+) -> SearchFilters:
+    """Recommendations favour available stock and the best listed price."""
+    if not is_recommendation(prompt, intent):
+        return filters
+    filters = replace(filters, in_stock=True)
+    if filters.sort == "newest" and not re.search(
+        r"terbaru|newest|terakhir", prompt.casefold()
     ):
-        return replace(filters, sort="price_asc")
+        filters = replace(filters, sort="price_asc")
     return filters
 
 
@@ -104,7 +124,7 @@ def validate_prompt(value: object) -> str:
     return value.strip()
 
 
-def parse_filters(payload: dict) -> SearchFilters:
+def parse_filters(payload: dict, *, allow_empty: bool = False) -> SearchFilters:
     if not isinstance(payload, dict):
         raise InvalidSearch("Filter harus berupa objek JSON.")
     allowed = set(SearchFilters.__dataclass_fields__)
@@ -142,15 +162,9 @@ def parse_filters(payload: dict) -> SearchFilters:
         raise InvalidSearch("Filter stok harus boolean.")
     if data.get("sort", "newest") not in ("newest", "price_asc", "price_desc"):
         raise InvalidSearch("Urutan tidak didukung.")
-    if not (
-        data["keyword"]
-        or data["location"]
-        or data["categories"]
-        or data.get("min_price") is not None
-        or data.get("max_price") is not None
-        or data.get("in_stock")
-    ):
+    filters = SearchFilters(**data)
+    if filters.is_empty() and not allow_empty:
         raise InvalidSearch(
             "Perjelas produk, lokasi, kategori, harga, atau stok yang dicari."
         )
-    return SearchFilters(**data)
+    return filters
