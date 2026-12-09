@@ -99,7 +99,12 @@ class MarketplaceRepository:
                 "Kategori marketplace belum tersedia."
             ) from exc
 
-    def search(self, filters):
+    def search(self, filters, *, match_all_words=False):
+        """Query active products.
+
+        ``match_all_words`` matches each keyword word anywhere in the name or
+        description instead of requiring the exact phrase.
+        """
         product, _ = self._models()
         if filters.categories and not set(filters.categories) <= set(
             self.category_slugs()
@@ -109,10 +114,10 @@ class MarketplaceRepository:
             query = models.QuerySet(model=product, using=self.using).filter(
                 is_active=True
             )
-            if filters.keyword:
+            terms = filters.keyword.split() if match_all_words else [filters.keyword]
+            for term in filter(None, terms):
                 query = query.filter(
-                    Q(name__icontains=filters.keyword)
-                    | Q(description__icontains=filters.keyword)
+                    Q(name__icontains=term) | Q(description__icontains=term)
                 )
             if filters.categories:
                 query = query.filter(category__slug__in=filters.categories)

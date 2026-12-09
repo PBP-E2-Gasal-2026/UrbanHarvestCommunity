@@ -101,6 +101,21 @@ class MarketplaceTests(TransactionTestCase):
         )
         self.assertEqual([c.name for c in cards], ["Tomat habis", "Tomat"])
 
+    def test_word_matching_finds_words_in_any_order_and_field(self):
+        cherry = self.create_product(
+            name="Tomat Cherry Organik",
+            description="Dipetik pagi dari kebun.",
+            category=self.tomato.category,
+            price=30000,
+        )
+        filters = parse_filters({"keyword": "tomat organik"})
+        self.assertEqual(self.repo.search(filters), [])
+        cards = self.repo.search(filters, match_all_words=True)
+        self.assertEqual([card.id for card in cards], [cherry.pk])
+        filters = parse_filters({"keyword": "tomat kebun"})
+        cards = self.repo.search(filters, match_all_words=True)
+        self.assertEqual([card.id for card in cards], [cherry.pk])
+
     def test_missing_dependency_is_not_empty_results(self):
         with (
             patch("llm_searching.marketplace.apps.get_model", side_effect=LookupError),

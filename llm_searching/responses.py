@@ -29,6 +29,10 @@ NOTES = {
         "Kategori yang Anda sebutkan belum tersedia di marketplace, sehingga kami "
         "mencari tanpa batasan kategori tersebut."
     ),
+    "unknown_category_keyword": (
+        "Kategori yang Anda sebutkan belum tersedia di marketplace, sehingga kami "
+        "mencarinya berdasarkan nama dan deskripsi produk."
+    ),
     "loose_keyword": (
         "Kami belum menemukan produk dengan nama yang persis sama, sehingga kami "
         "menampilkan produk yang memuat kata kunci Anda."
