@@ -9,7 +9,7 @@ from .exceptions import RateLimited
 from .models import SearchJob
 
 JOB_RATE_LIMIT = 5
-JOB_RATE_WINDOW = timedelta(seconds=60)
+JOB_RATE_WINDOW = timedelta(seconds=30000)
 
 
 def enforce_job_rate_limit(user_id: int, *, now=None) -> None:
